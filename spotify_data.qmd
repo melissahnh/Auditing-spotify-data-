@@ -1,0 +1,146 @@
+---
+title: "Spotify"
+format: html
+editor: visual
+---
+
+Read data
+
+```{r}
+
+df <- read.csv("spotify_songs.csv", stringsAsFactors = FALSE)
+str(df)
+dim(df)
+names(df)
+
+
+```
+
+I chose a sample size of 500 songs from the population of 32,833 songs in the Spotify dataset. This represents approximately 1.52% of the population. I selected this sample size because it is large enough to explore the characteristics of the dataset while remaining manageable for analysis. Using the same sample size for systematic sampling and stratified sampling also allows me to compare the efficiency of the two sampling designs fairly.
+
+```{r}
+
+N <- nrow(df)
+n <- 500
+
+k <- floor(N / n)
+
+set.seed(123)
+r <- sample(1:k, 1)
+
+indices <- seq(from = r, to = N, by = k)
+
+# Keep exactly 500 selected rows
+indices <- indices[1:n]
+
+systematic_sample <- df[indices, ]
+
+nrow(systematic_sample)  #
+
+
+```
+
+```{r}
+
+y <- systematic_sample$track_popularity
+
+N <- nrow(df)
+n <- nrow(systematic_sample)
+
+# Sample variance of track popularity
+
+y_mean<-mean(y, na.rm = TRUE)
+
+s2 <- var(y, na.rm = TRUE)
+
+# Approximate variance using the SRS formula
+systematic_variance <- function(n, N, s2) {
+  (1 - n/N) * (s2/n)
+}
+
+sys_var<-systematic_variance(n, N, s2)
+se_sys=sqrt(sys_var)
+```
+
+Does this list have natural strata or clusters (e.g. genre on a library shelf, make/model in a parking lot) that a stratified or cluster design could exploit instead? Implement whichever alternative design seems most appropriate for your list, and compare its efficiency against your systematic sample.
+
+```{r}
+
+
+
+```
+
+Apply stratified sampling
+
+#group based on genre
+
+```{r}
+
+set.seed(123)
+
+n <- 500
+N <- nrow(df)
+
+genre_counts <- table(df$playlist_genre)
+
+# Proportional allocation, rounded to integers
+raw_allocation <- n * genre_counts / N
+nh <- floor(raw_allocation)
+
+# Distribute remaining sample spots
+remaining <- n - sum(nh)
+if (remaining > 0) {
+  add_to <- order(raw_allocation - nh, decreasing = TRUE)[1:remaining]
+  nh[add_to] <- nh[add_to] + 1
+}
+
+# Random sampling within each genre
+stratified_sample <- do.call(
+  rbind,
+  lapply(names(nh), function(g) {
+    genre_data <- df[df$playlist_genre == g, ]
+    genre_data[sample(seq_len(nrow(genre_data)), nh[g]), ]
+  })
+)
+
+```
+
+```{r}
+genre_counts <- table(df$playlist_genre)
+
+n <- 500
+N <- nrow(df)
+
+nh <- round(n * genre_counts / N)
+
+nh
+
+set.seed(123)
+
+edm <- df[df$playlist_genre == "edm", ]
+latin <- df[df$playlist_genre == "latin", ]
+pop <- df[df$playlist_genre == "pop", ]
+rnb <- df[df$playlist_genre == "r&b", ]
+rap <- df[df$playlist_genre == "rap", ]
+rock <- df[df$playlist_genre == "rock", ]
+
+s2 <- c(
+  var(sample(edm$track_popularity, nh["edm"])),
+  var(sample(latin$track_popularity, nh["latin"])),
+  var(sample(pop$track_popularity, nh["pop"])),
+  var(sample(rnb$track_popularity, nh["r&b"])),
+  var(sample(rap$track_popularity, nh["rap"])),
+  var(sample(rock$track_popularity, nh["rock"]))
+)
+
+s2
+
+V_st <- function(Nh, nh, s2) {
+  N <- sum(Nh)
+  W <- Nh / N
+  t1 <- W^2 * (1 - nh/Nh) * (s2/nh)
+  return(sum(t1))
+}
+
+V_st(as.numeric(genre_counts), as.numeric(nh), s2)
+```
