@@ -29,13 +29,14 @@ set.seed(123)
 r <- sample(1:k, 1)
 
 indices <- seq(from = r, to = N, by = k)
+#length(indices)
 
-# Keep exactly 500 selected rows
+# keep exactly 500 selected rows
 indices <- indices[1:n]
 
 systematic_sample <- df[indices, ]
 
-nrow(systematic_sample)  #
+nrow(systematic_sample)  
 
 
 ```
@@ -64,12 +65,6 @@ se_sys=sqrt(sys_var)
 
 Does this list have natural strata or clusters (e.g. genre on a library shelf, make/model in a parking lot) that a stratified or cluster design could exploit instead? Implement whichever alternative design seems most appropriate for your list, and compare its efficiency against your systematic sample.
 
-```{r}
-
-
-
-```
-
 Apply stratified sampling
 
 #group based on genre
@@ -81,27 +76,21 @@ set.seed(123)
 n <- 500
 N <- nrow(df)
 
+# Count songs in each genre
 genre_counts <- table(df$playlist_genre)
 
-# Proportional allocation, rounded to integers
-raw_allocation <- n * genre_counts / N
-nh <- floor(raw_allocation)
+# Proportional allocation
+nh_prop <- n * genre_counts / N
+nh <- round(raw_allocation)
 
-# Distribute remaining sample spots
-remaining <- n - sum(nh)
-if (remaining > 0) {
-  add_to <- order(raw_allocation - nh, decreasing = TRUE)[1:remaining]
-  nh[add_to] <- nh[add_to] + 1
-}
+# Adjust so the total sample size is exactly 500
+nh[which.max(nh)] <- nh[which.max(nh)] + (n - sum(nh))
 
-# Random sampling within each genre
-stratified_sample <- do.call(
-  rbind,
-  lapply(names(nh), function(g) {
-    genre_data <- df[df$playlist_genre == g, ]
-    genre_data[sample(seq_len(nrow(genre_data)), nh[g]), ]
-  })
-)
+# Randomly sample songs from each genre
+stratified_sample <- do.call(rbind, lapply(names(nh), function(g) {
+  genre_data <- df[df$playlist_genre == g, ]
+  genre_data[sample(nrow(genre_data), nh[g]), ]
+}))
 
 ```
 
@@ -142,5 +131,19 @@ V_st <- function(Nh, nh, s2) {
   return(sum(t1))
 }
 
-V_st(as.numeric(genre_counts), as.numeric(nh), s2)
+V_st_val<-V_st(as.numeric(genre_counts), as.numeric(nh), s2)
+SE_st=sqrt(V_st_val)
+```
+
+```{r}
+
+
+comparison <- data.frame(
+  Method = c("Systematic", "Stratified"),
+  Variance = c(sys_var, V_st_val),
+  Standard_Error = c(se_sys, SE_st)
+)
+
+comparison
+
 ```
