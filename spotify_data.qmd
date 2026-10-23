@@ -92,6 +92,24 @@ stratified_sample <- do.call(rbind, lapply(names(nh), function(g) {
   genre_data[sample(nrow(genre_data), nh[g]), ]
 }))
 
+# Create a stratum for each genre
+edm <- subset(df, playlist_genre == "edm")
+latin <- subset(df, playlist_genre == "latin")
+pop <- subset(df, playlist_genre == "pop")
+rnb <- subset(df, playlist_genre == "r&b")
+rap <- subset(df, playlist_genre == "rap")
+rock <- subset(df, playlist_genre == "rock")
+
+
+sample10 <- edm[sample(nrow(edm), nh[1]), ]
+sample11 <- latin[sample(nrow(latin), nh[2]), ]
+sample12 <- pop[sample(nrow(pop), nh[3]), ]
+sample12 <- rnb[sample(nrow(rnb), nh[4]), ]
+sample12 <- rock[sample(nrow(rock), nh[5]), ]
+
+
+
+
 ```
 
 ```{r}
