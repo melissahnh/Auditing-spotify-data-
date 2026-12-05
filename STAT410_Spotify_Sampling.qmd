@@ -1,0 +1,388 @@
+---
+title: "Project 5: Spotify Sampling"
+format: html
+editor: visual
+---
+
+## Data Preparation
+
+```{r}
+df=read.csv("spotify_songs.csv")
+N=nrow(df)
+n=500
+y=df$track_popularity
+stopifnot(!anyNA(y),!anyNA(df$playlist_genre),!anyNA(df$danceability))
+Ybar=mean(y)
+N
+n
+Ybar
+```
+
+## Periodicity Checks
+
+### Comparing Different Sampling Intervals
+
+```{r}
+periodicity_check=function(k){
+  means=numeric(N)
+  for (r in 1:N){
+    index=((r-1+(0:(n-1))*k) %% N)+1
+    stopifnot(length(unique(index))==n)
+    means[r]=mean(y[index])
+  }
+  S2=var(y)
+  var_sys=mean((means-Ybar)^2)
+  var_srs=(1-n/N)*(S2/n)
+  rho=(n*N*var_sys/((N-1)*S2)-1)/(n-1)
+  threshold=-1/(N-1)
+  ratio=var_sys/var_srs
+  data.frame(k=k,Var_Systematic=var_sys,Var_SRS=var_srs,
+             Ratio=ratio,Rho=rho,Threshold=threshold)
+}
+
+periodicity_results=rbind(
+  periodicity_check(64),
+  periodicity_check(65),
+  periodicity_check(66),
+  periodicity_check(67),
+  periodicity_check(68)
+)
+knitr::kable(periodicity_results,digits=6)
+```
+
+### Selected Sampling Interval
+
+```{r}
+k=round(N/n)
+selected_result=periodicity_results[periodicity_results$k==k,]
+var_sys_exact=selected_result$Var_Systematic
+var_srs_exact=selected_result$Var_SRS
+selected_result
+```
+
+## Systematic Sampling
+
+```{r}
+set.seed(123)
+r=sample(1:N,1)
+index=((r-1+(0:(n-1))*k) %% N)+1
+sys_sample=df[index,]
+ybar_sys=mean(sys_sample$track_popularity)
+s2_sys=var(sys_sample$track_popularity)
+# SRS approximation
+var_sys=(1-n/N)*(s2_sys/n)
+se_sys=sqrt(var_sys)
+CI_sys=ybar_sys+c(-1,1)*1.96*se_sys
+ybar_sys
+var_sys
+se_sys
+CI_sys
+```
+
+## Stratified Sampling
+
+### Stratified Variance Function
+
+```{r}
+var_str_function=function(Nh,nh,s2h){
+  N=sum(Nh)
+  Wh=Nh/N
+  sum(Wh^2*(1-nh/Nh)*s2h/nh)
+}
+```
+
+### Stratification by Genre
+
+#### Proportional Allocation
+
+```{r}
+Nh_genre=table(df$playlist_genre)
+Wh_genre=Nh_genre/N
+nh_genre=round(n*Wh_genre)
+nh_genre[which.max(Nh_genre)]=nh_genre[which.max(Nh_genre)]+n-sum(nh_genre)
+stopifnot(sum(Nh_genre)==N,sum(nh_genre)==n,
+  all(nh_genre>=2),all(nh_genre<=Nh_genre))
+Nh_genre
+nh_genre
+sum(nh_genre)
+```
+
+#### Selecting Samples
+
+```{r}
+set.seed(123)
+edm=df[df$playlist_genre=="edm",]
+latin=df[df$playlist_genre=="latin",]
+pop=df[df$playlist_genre=="pop",]
+rnb=df[df$playlist_genre=="r&b",]
+rap=df[df$playlist_genre=="rap",]
+rock=df[df$playlist_genre=="rock",]
+
+edm_s=edm[sample(nrow(edm),nh_genre["edm"]),]
+latin_s=latin[sample(nrow(latin),nh_genre["latin"]),]
+pop_s=pop[sample(nrow(pop),nh_genre["pop"]),]
+rnb_s=rnb[sample(nrow(rnb),nh_genre["r&b"]),]
+rap_s=rap[sample(nrow(rap),nh_genre["rap"]),]
+rock_s=rock[sample(nrow(rock),nh_genre["rock"]),]
+
+genre_sample=rbind(edm_s,latin_s,pop_s,rnb_s,rap_s,rock_s)
+```
+
+#### Estimated Mean and Variance
+
+```{r}
+ybar_h_genre=tapply(genre_sample$track_popularity,genre_sample$playlist_genre,mean)
+s2h_genre=tapply(genre_sample$track_popularity,genre_sample$playlist_genre,var)
+ybar_genre=sum(Wh_genre*ybar_h_genre)
+var_genre=var_str_function(Nh_genre,nh_genre,s2h_genre)
+se_genre=sqrt(var_genre)
+CI_genre=ybar_genre+c(-1,1)*1.96*se_genre
+ybar_genre
+var_genre
+se_genre
+CI_genre
+```
+
+#### Genre Summary
+
+```{r}
+genre_summary=data.frame(
+  Stratum=names(Nh_genre),
+  Population=as.numeric(Nh_genre),
+  Sample=as.numeric(nh_genre),
+  Mean=as.numeric(ybar_h_genre),
+  Variance=as.numeric(s2h_genre)
+)
+knitr::kable(genre_summary,digits=4)
+```
+
+### Stratification by Release Period
+
+#### Creating Strata
+
+```{r}
+df$release_year=as.numeric(substr(df$track_album_release_date,1,4))
+stopifnot(!anyNA(df$release_year))
+yr_breaks=c(-Inf,1999,2009,2014,Inf)
+df$release_period=cut(df$release_year,breaks=yr_breaks,
+  include.lowest=TRUE,labels=c("Period 1","Period 2","Period 3","Period 4"))
+yr_breaks
+```
+
+#### Proportional Allocation
+
+```{r}
+Nh_release=table(df$release_period)
+Wh_release=Nh_release/N
+nh_release=round(n*Wh_release)
+nh_release[which.max(Nh_release)]=nh_release[which.max(Nh_release)]+n-sum(nh_release)
+stopifnot(sum(Nh_release)==N,sum(nh_release)==n,
+  all(nh_release>=2),all(nh_release<=Nh_release))
+Nh_release
+nh_release
+sum(nh_release)
+```
+
+#### Selecting Samples
+
+```{r}
+set.seed(123)
+period1=df[df$release_period=="Period 1",]
+period2=df[df$release_period=="Period 2",]
+period3=df[df$release_period=="Period 3",]
+period4=df[df$release_period=="Period 4",]
+
+period1_s=period1[sample(nrow(period1),nh_release["Period 1"]),]
+period2_s=period2[sample(nrow(period2),nh_release["Period 2"]),]
+period3_s=period3[sample(nrow(period3),nh_release["Period 3"]),]
+period4_s=period4[sample(nrow(period4),nh_release["Period 4"]),]
+
+release_sample=rbind(period1_s,period2_s,period3_s,period4_s)
+```
+
+#### Estimated Mean and Variance
+
+```{r}
+ybar_h_release=tapply(release_sample$track_popularity,release_sample$release_period,mean)
+s2h_release=tapply(release_sample$track_popularity,release_sample$release_period,var)
+ybar_release=sum(Wh_release*ybar_h_release)
+var_release=var_str_function(Nh_release,nh_release,s2h_release)
+se_release=sqrt(var_release)
+CI_release=ybar_release+c(-1,1)*1.96*se_release
+ybar_release
+var_release
+se_release
+CI_release
+```
+
+#### Release Period Summary
+
+```{r}
+min_year=tapply(df$release_year,df$release_period,min)
+max_year=tapply(df$release_year,df$release_period,max)
+release_summary=data.frame(
+  Stratum=names(Nh_release),
+  Start_Year=as.numeric(min_year),
+  End_Year=as.numeric(max_year),
+  Population=as.numeric(Nh_release),
+  Sample=as.numeric(nh_release),
+  Mean=as.numeric(ybar_h_release),
+  Variance=as.numeric(s2h_release))
+knitr::kable(release_summary,digits=4)
+```
+
+### Stratification by Danceability
+
+#### Creating Strata
+
+```{r}
+dance_breaks=quantile(df$danceability,c(0,1/3,2/3,1))
+df$danceability_group=cut(df$danceability,breaks=dance_breaks,
+  include.lowest=TRUE,labels=c("Low","Medium","High"))
+dance_breaks
+```
+
+#### Proportional Allocation
+
+```{r}
+Nh_dance=table(df$danceability_group)
+Wh_dance=Nh_dance/N
+nh_dance=round(n*Wh_dance)
+nh_dance[which.max(Nh_dance)]=nh_dance[which.max(Nh_dance)]+n-sum(nh_dance)
+stopifnot(sum(Nh_dance)==N,sum(nh_dance)==n,
+  all(nh_dance>=2),all(nh_dance<=Nh_dance))
+Nh_dance
+nh_dance
+sum(nh_dance)
+```
+
+#### Selecting Samples
+
+```{r}
+set.seed(123)
+low=df[df$danceability_group=="Low",]
+medium=df[df$danceability_group=="Medium",]
+high=df[df$danceability_group=="High",]
+
+low_s=low[sample(nrow(low),nh_dance["Low"]),]
+medium_s=medium[sample(nrow(medium),nh_dance["Medium"]),]
+high_s=high[sample(nrow(high),nh_dance["High"]),]
+
+dance_sample=rbind(low_s,medium_s,high_s)
+```
+
+#### Estimated Mean and Variance
+
+```{r}
+ybar_h_dance=tapply(dance_sample$track_popularity,dance_sample$danceability_group,mean)
+s2h_dance=tapply(dance_sample$track_popularity,dance_sample$danceability_group,var)
+ybar_dance=sum(Wh_dance*ybar_h_dance)
+var_dance=var_str_function(Nh_dance,nh_dance,s2h_dance)
+se_dance=sqrt(var_dance)
+CI_dance=ybar_dance+c(-1,1)*1.96*se_dance
+ybar_dance
+var_dance
+se_dance
+CI_dance
+```
+
+#### Danceability Summary
+
+```{r}
+dance_summary=data.frame(
+  Stratum=names(Nh_dance),
+  Population=as.numeric(Nh_dance),
+  Sample=as.numeric(nh_dance),
+  Mean=as.numeric(ybar_h_dance),
+  Variance=as.numeric(s2h_dance)
+)
+knitr::kable(dance_summary,digits=4)
+```
+
+## Estimated Variance Comparison
+
+The systematic variance in this table is an SRS approximation. The confidence intervals are approximate normal-based intervals.
+
+```{r}
+results=data.frame(
+  Method=c("Systematic","Genre","Release Period","Danceability"),
+  Estimate=c(ybar_sys,ybar_genre,ybar_release,ybar_dance),
+  Variance=c(var_sys,var_genre,var_release,var_dance)
+)
+results$Standard_Error=sqrt(results$Variance)
+results$CI_Lower=results$Estimate-1.96*results$Standard_Error
+results$CI_Upper=results$Estimate+1.96*results$Standard_Error
+results$Absolute_Error=abs(results$Estimate-Ybar)
+knitr::kable(results,digits=4)
+
+Ybar
+best_est=results$Method[which.min(results$Variance)]
+best_est
+best_accuracy=results$Method[which.min(results$Absolute_Error)]
+best_accuracy
+```
+
+The smallest absolute error identifies the closest estimate to the population mean for this particular sample. It does not necessarily identify the most efficient sampling design.
+
+## Exact Variance Comparison
+
+### Population Variance Within Each Stratum
+
+```{r}
+S2h_genre=tapply(df$track_popularity,df$playlist_genre,var)
+S2h_release=tapply(df$track_popularity,df$release_period,var)
+S2h_dance=tapply(df$track_popularity,df$danceability_group,var)
+```
+
+### Exact Stratified Variances
+
+```{r}
+var_genre_exact=var_str_function(Nh_genre,nh_genre,S2h_genre)
+var_release_exact=var_str_function(Nh_release,nh_release,S2h_release)
+var_dance_exact=var_str_function(Nh_dance,nh_dance,S2h_dance)
+```
+
+### Comparing Sampling Designs
+
+```{r}
+exact_results=data.frame(
+  Method=c("SRS","Systematic","Genre","Release Period","Danceability"),
+  Variance=c(var_srs_exact,var_sys_exact,var_genre_exact,var_release_exact,var_dance_exact)
+)
+exact_results$Variance_Ratio=exact_results$Variance/var_srs_exact
+knitr::kable(exact_results,digits=4)
+```
+
+### Comparing Estimated Variance vs Exact Variance
+
+```{r}
+comparison_results=data.frame(
+  Method=c("Systematic","Genre","Release Period","Danceability"),
+  Estimated_Variance=c(var_sys,var_genre,var_release,var_dance),
+  Exact_Variance=c(var_sys_exact,var_genre_exact,var_release_exact,var_dance_exact))
+
+comparison_results$Difference=comparison_results$Estimated_Variance-
+comparison_results$Exact_Variance
+
+comparison_results$Variance_Ratio=comparison_results$Estimated_Variance/
+comparison_results$Exact_Variance
+
+knitr::kable(comparison_results,digits=4)
+```
+
+### Best Sampling Design
+
+```{r}
+best_exact=exact_results$Method[which.min(exact_results$Variance)]
+best_exact
+```
+
+### Best Stratification Variable
+
+```{r}
+strat_results=exact_results[3:5,]
+best_strat=strat_results$Method[which.min(strat_results$Variance)]
+best_strat
+```
+
+### 
